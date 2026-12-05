@@ -105,9 +105,12 @@ void Remote::ApplyGameOverrides(uint32_t now_ms)
     return;
   }
 
+  // In GAME mode, fresh navigation commands take control of chassis motion.
+  // Stop the chassis when the navigation link times out instead of retaining
+  // the last non-zero command indefinitely.
   if (host_command_received_ &&
       static_cast<uint32_t>(now_ms - host_command_ms_) <= HOST_TIMEOUT_MS)
-  { // 根据实际情况调整
+  {
     chassis_command_.vx_mps = host_chassis_command_.linear_x;
     chassis_command_.vy_mps = host_chassis_command_.linear_y;
     chassis_command_.wz_rad_per_sec = host_chassis_command_.angular_z;

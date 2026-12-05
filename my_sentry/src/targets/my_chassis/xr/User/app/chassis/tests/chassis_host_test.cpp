@@ -23,6 +23,9 @@ int main()
                  param::chassis::param.car_length));
     assert(close(generated_config.kinematics.track_width,
                  param::chassis::param.car_wide));
+    assert(close(generated_config.kinematics.wheel_frame_offset,
+                 param::chassis::param.wheel_frame_offset *
+                     3.14159265358979323846f / 180.0f));
     assert(close(generated_config.solver.imu_offset_y,
                  param::chassis::imu.offset_y));
     assert(close(generated_config.solver.imu_yaw,
@@ -51,6 +54,13 @@ int main()
                  param::chassis::pid::follow.velocity_feedforward));
     assert(close(generated_config.maximum_tilt_for_spin,
                  param::chassis::param.stop_spin_angle));
+    assert(close(generated_config.power.k1, param::chassis::power.k1));
+    assert(close(generated_config.power.cap_extra_power,
+                 param::chassis::power.cap_extra_power));
+    assert(close(generated_config.power.minimum_budget_ratio,
+                 param::chassis::power.minimum_budget_ratio));
+    assert(generated_config.power.rls_enabled ==
+           param::chassis::power.rls_enabled);
 
     ChassisKinematics kinematics;
     const ChassisVelocity commanded {1.2f, -0.4f, 2.0f};
@@ -58,6 +68,21 @@ int main()
     assert(close(commanded.vx, recovered.vx));
     assert(close(commanded.vy, recovered.vy));
     assert(close(commanded.wz, recovered.wz));
+
+    ChassisKinematics::Config rotated_config {};
+    rotated_config.wheel_frame_offset =
+        3.14159265358979323846f * 0.5f;
+    ChassisKinematics rotated_kinematics(rotated_config);
+    const auto forward_wheels =
+        rotated_kinematics.inverse(ChassisVelocity {1.0f, 0.0f, 0.0f});
+    assert(forward_wheels[0] < 0.0f);
+    assert(forward_wheels[1] > 0.0f);
+    assert(forward_wheels[2] > 0.0f);
+    assert(forward_wheels[3] < 0.0f);
+    const auto rotated_recovered =
+        rotated_kinematics.forward(forward_wheels);
+    assert(close(rotated_recovered.vx, 1.0f));
+    assert(close(rotated_recovered.vy, 0.0f));
 
     WheelController wheel;
     WheelController::Feedback offline {};

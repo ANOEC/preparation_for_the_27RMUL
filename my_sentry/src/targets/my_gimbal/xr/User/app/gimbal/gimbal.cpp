@@ -12,10 +12,29 @@ namespace UserApp::Gimbal
 namespace
 {
 constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
-constexpr float kPitchUpLimit = 29.5f * std::numbers::pi_v<float> / 180.0f;
-constexpr float kPitchDownLimit = -25.0f * std::numbers::pi_v<float> / 180.0f;
+// Raw Pitch motor encoder endpoints measured at the mechanical stops.
+// Keep these separate from the IMU-relative limits above: torque calibration
+// must remain valid even when the IMU is offline or has been remounted.
+constexpr float kPitchTorqueEncoderLowerLimit = -0.811956f;
+constexpr float kPitchTorqueEncoderUpperLimit = 0.162889f;
 constexpr float kBigYawAlignmentRate = 1.0f;  // rad/s
 constexpr float kDegreesToRadians = std::numbers::pi_v<float> / 180.0f;
+
+float PitchControlLowerLimit()
+{
+  // The calibrated parameters retain their original IMU sign (up-positive),
+  // while the control coordinate is down-positive.
+  return -(param::gimbal::pitch_limit.upper_angle_deg -
+           param::gimbal::pitch_limit.margin_deg) *
+         kDegreesToRadians;
+}
+
+float PitchControlUpperLimit()
+{
+  return -(param::gimbal::pitch_limit.lower_angle_deg +
+           param::gimbal::pitch_limit.margin_deg) *
+         kDegreesToRadians;
+}
 
 template <typename Parameters>
 PidParameters PositionParameters(const Parameters& p)
@@ -49,6 +68,8 @@ Gimbal::Gimbal(uint32_t feedback_timeout_ms)
       pitch_subscriber_(LibXR::Topic::CreateTopic<DMMotor::SolvedFeedback>(
           "/fb/motor/pitch")),
       imu_subscriber_(LibXR::Topic::CreateTopic<VqfOutput<float>>("vqf_output")),
+      imu_thermal_subscriber_(
+          LibXR::Topic::CreateTopic<BMI088ThermalTelemetry>("bmi088_thermal")),
       command_subscriber_(LibXR::Topic::CreateTopic<Remote::GimbalCommand>(
           "/cmd/gimbal")),
       vision_command_subscriber_(
@@ -73,19 +94,31 @@ Gimbal::Gimbal(uint32_t feedback_timeout_ms)
           "/torque/pitch"))
 {
   REQUIRE(feedback_timeout_ms_ > 0U);
-  yaw_controller_.Configure(PositionParameters(param::gimbal::dual_pid::yaw),
-                            VelocityParameters(param::gimbal::dual_pid::yaw),
+  yaw_position_parameters_ = PositionParameters(param::gimbal::dual_pid::yaw);
+  yaw_velocity_parameters_ = VelocityParameters(param::gimbal::dual_pid::yaw);
+  yaw_controller_.Configure(yaw_position_parameters_, yaw_velocity_parameters_,
                             param::gimbal::dual_pid::yaw.P_ff);
+  big_yaw_position_parameters_ =
+      PositionParameters(param::gimbal::dual_pid::big_yaw);
+  big_yaw_velocity_parameters_ =
+      VelocityParameters(param::gimbal::dual_pid::big_yaw);
   big_yaw_controller_.Configure(
-      PositionParameters(param::gimbal::dual_pid::big_yaw),
-      VelocityParameters(param::gimbal::dual_pid::big_yaw),
+      big_yaw_position_parameters_, big_yaw_velocity_parameters_,
       param::gimbal::dual_pid::big_yaw.P_ff);
-  pitch_controller_.Configure(PositionParameters(param::gimbal::dual_pid::pitch),
-                              VelocityParameters(param::gimbal::dual_pid::pitch),
+  pitch_position_parameters_ =
+      PositionParameters(param::gimbal::dual_pid::pitch);
+  pitch_velocity_parameters_ =
+      VelocityParameters(param::gimbal::dual_pid::pitch);
+  pitch_controller_.Configure(pitch_position_parameters_,
+                              pitch_velocity_parameters_,
                               param::gimbal::dual_pid::pitch.P_ff);
   REQUIRE(param::gimbal::velocity_test.axis >= 0 &&
           param::gimbal::velocity_test.axis <= 2);
+  REQUIRE(param::gimbal::velocity_test.loop >= 0 &&
+          param::gimbal::velocity_test.loop <= 1);
   REQUIRE(param::gimbal::velocity_test.frequency_hz > 0.0f);
+  REQUIRE(param::gimbal::velocity_test.position_amplitude_deg >= 0.0f);
+  REQUIRE(std::isfinite(param::gimbal::velocity_test.position_zero_deg));
   REQUIRE(param::gimbal::velocity_test.telemetry_period_ms > 0);
   REQUIRE(!(param::gimbal::torque_test.enabled &&
             param::gimbal::velocity_test.enabled));
@@ -99,7 +132,28 @@ Gimbal::Gimbal(uint32_t feedback_timeout_ms)
   REQUIRE(param::gimbal::torque_test.telemetry_period_ms > 0);
   REQUIRE(param::gimbal::torque_test.limit_margin_deg >= 0.0f);
   REQUIRE(param::gimbal::gravity_test.telemetry_period_ms > 0);
+  REQUIRE(param::gimbal::yaw_limit_test.telemetry_period_ms > 0);
+  REQUIRE(std::isfinite(param::gimbal::yaw_limit.small_yaw_encoder_center_rad));
+  REQUIRE(std::isfinite(param::gimbal::yaw_limit.big_yaw_encoder_center_rad));
+  REQUIRE(std::isfinite(param::gimbal::yaw_limit.small_yaw_left_limit_rad));
+  REQUIRE(std::isfinite(param::gimbal::yaw_limit.small_yaw_right_limit_rad));
+  REQUIRE(param::gimbal::yaw_limit.margin_deg >= 0.0f);
+  REQUIRE(param::gimbal::pitch_limit.lower_angle_deg <
+          param::gimbal::pitch_limit.upper_angle_deg);
+  REQUIRE(param::gimbal::pitch_limit.margin_deg >= 0.0f);
+  REQUIRE(2.0f * param::gimbal::pitch_limit.margin_deg <
+          param::gimbal::pitch_limit.upper_angle_deg -
+              param::gimbal::pitch_limit.lower_angle_deg);
+  REQUIRE(!(param::gimbal::yaw_limit_test.enabled &&
+            param::gimbal::torque_test.enabled));
+  REQUIRE(!(param::gimbal::yaw_limit_test.enabled &&
+            param::gimbal::velocity_test.enabled));
+  REQUIRE(!(param::gimbal::yaw_limit_test.enabled &&
+            param::gimbal::gravity_test.enabled));
   REQUIRE(param::gimbal::position_telemetry.period_ms > 0);
+  REQUIRE(param::gimbal::position_telemetry.axis >= 0 &&
+          param::gimbal::position_telemetry.axis <= 2);
+  REQUIRE(param::gimbal::imu_telemetry.period_ms > 0);
   REQUIRE(param::gimbal::param.pitch_max_vel > 0.0f);
   REQUIRE(param::gimbal::param.pitch_velocity_ff_gain >= 0.0f);
   REQUIRE(param::gimbal::patrol::yaw.period > 0.0f);
@@ -131,16 +185,27 @@ Gimbal::Gimbal(uint32_t feedback_timeout_ms)
               param::gimbal::patrol::pitch.amplitude * kDegreesToRadians,
               param::gimbal::patrol::pitch.offset * kDegreesToRadians) ==
           Wave::ErrorCode::OK);
+  const bool position_loop_test = param::gimbal::velocity_test.loop == 1;
+  const float loop_test_amplitude =
+      position_loop_test
+          ? param::gimbal::velocity_test.position_amplitude_deg *
+                kDegreesToRadians
+          : param::gimbal::velocity_test.amplitude_rad_per_sec;
+  const float loop_test_offset =
+      position_loop_test
+          ? param::gimbal::velocity_test.position_offset_deg *
+                kDegreesToRadians
+          : param::gimbal::velocity_test.offset_rad_per_sec;
   REQUIRE(velocity_test_wave_.setParam(
-              1.0f / param::gimbal::velocity_test.frequency_hz,
-              param::gimbal::velocity_test.amplitude_rad_per_sec,
-              param::gimbal::velocity_test.offset_rad_per_sec) ==
+              param::gimbal::velocity_test.frequency_hz,
+              loop_test_amplitude, loop_test_offset) ==
           Wave::ErrorCode::OK);
 
   yaw_subscriber_.StartWaiting();
   big_yaw_subscriber_.StartWaiting();
   pitch_subscriber_.StartWaiting();
   imu_subscriber_.StartWaiting();
+  imu_thermal_subscriber_.StartWaiting();
   command_subscriber_.StartWaiting();
   vision_command_subscriber_.StartWaiting();
   nav_mode_subscriber_.StartWaiting();
@@ -155,16 +220,68 @@ void Gimbal::Run(float dt_s, uint32_t now_ms)
   ReceiveCommand(now_ms);
   ReceiveHostAndReferee(now_ms);
   PublishVisionState();
+  if (param::gimbal::imu_telemetry.enabled)
+  {
+    SendImuTelemetry(now_ms);
+  }
 
   const bool enabled = command_received_ && command_.enabled &&
                        (command_.state == Remote::ControlState::HAND ||
                         command_.state == Remote::ControlState::GAME);
-  const bool feedback_healthy = FeedbackHealthy(now_ms);
-  if (param::gimbal::torque_test.enabled)
+  if (param::gimbal::yaw_limit_test.enabled)
   {
-    ReceiveTorqueTestCommand(now_ms, feedback_healthy && enabled);
+    PublishTorque(0.0f, 0.0f, 0.0f);
+    if (YawFeedbackHealthy(now_ms))
+    {
+      SendYawLimitTelemetry(now_ms);
+    }
+    return;
   }
 
+  const bool torque_test_enabled = param::gimbal::torque_test.enabled;
+  if (torque_test_enabled)
+  {
+    const bool pitch_feedback_healthy = PitchFeedbackHealthy(now_ms);
+    ReceiveTorqueTestCommand(now_ms, pitch_feedback_healthy);
+    if (!pitch_feedback_healthy)
+    {
+      EnterSafeState();
+      PublishTorque(0.0f, 0.0f, 0.0f);
+      return;
+    }
+
+    RunTorqueTest(dt_s, now_ms);
+    return;
+  }
+
+  if (param::gimbal::gravity_test.enabled)
+  {
+    if (!PitchFeedbackHealthy(now_ms) || !ImuFeedbackHealthy(now_ms))
+    {
+      EnterSafeState();
+      PublishTorque(0.0f, 0.0f, 0.0f);
+      return;
+    }
+
+    RunGravityTest(dt_s, now_ms);
+    return;
+  }
+
+  if (param::gimbal::velocity_test.enabled)
+  {
+    if (!LoopTestFeedbackHealthy(now_ms))
+    {
+      EnterSafeState();
+      velocity_test_running_ = false;
+      PublishTorque(0.0f, 0.0f, 0.0f);
+      return;
+    }
+
+    RunVelocityTest(dt_s, now_ms);
+    return;
+  }
+
+  const bool feedback_healthy = FeedbackHealthy(now_ms);
   if (!feedback_healthy || !enabled ||
       TimedOut(now_ms, command_ms_, feedback_timeout_ms_))
   {
@@ -182,17 +299,6 @@ void Gimbal::Run(float dt_s, uint32_t now_ms)
     targets_initialized_ = true;
   }
 
-  if (param::gimbal::torque_test.enabled)
-  {
-    RunTorqueTest(dt_s, now_ms);
-    return;
-  }
-
-  if (param::gimbal::velocity_test.enabled)
-  {
-    RunVelocityTest(dt_s, now_ms);
-    return;
-  }
   velocity_test_running_ = false;
 
   const float previous_pitch_target = pitch_.target;
@@ -252,8 +358,8 @@ void Gimbal::Run(float dt_s, uint32_t now_ms)
 
     if (vision_fresh && vision_command_.mode == 1U)
     {
-      // Match the senior project's active auto-aim path: extrapolate a fresh
-      // host reference for at most 50 ms and forward velocity/acceleration.
+      // Extrapolate a fresh host reference for at most 50 ms and forward the
+      // visual velocity. Visual acceleration feedforward stays disabled.
       const auto age_ms = static_cast<std::uint32_t>(now_ms - vision_command_ms_);
       const float extrapolation_s =
           static_cast<float>(std::min(age_ms, VISION_EXTRAPOLATION_LIMIT_MS)) *
@@ -291,9 +397,8 @@ void Gimbal::Run(float dt_s, uint32_t now_ms)
       pitch_velocity_feedforward = std::clamp(vision_command_.pitch_vel,
           -param::gimbal::param.pitch_max_vel,
            param::gimbal::param.pitch_max_vel);
-      yaw_acceleration_feedforward =
-          vision_yaw_over_ ? 0.0f : vision_command_.yaw_acc;
-      pitch_acceleration_feedforward = vision_command_.pitch_acc;
+      yaw_acceleration_feedforward = 0.0005f;
+      pitch_acceleration_feedforward = 0.0f;
     }
     else
     {
@@ -344,10 +449,10 @@ void Gimbal::Run(float dt_s, uint32_t now_ms)
     }
   }
 
-  // Preserve the reference project's encoder-assisted adaptive pitch stop.
-  const float pitch_offset = -pitch_encoder_angle_ - pitch_.angle;
-  pitch_.target = std::clamp(pitch_.target, kPitchDownLimit - pitch_offset,
-                             kPitchUpLimit - pitch_offset);
+  // Pitch uses the down-positive control coordinate. The limit helpers convert
+  // the original up-positive IMU calibration into this coordinate.
+  pitch_.target = std::clamp(pitch_.target, PitchControlLowerLimit(),
+                             PitchControlUpperLimit());
   if (!(game_mode && vision_fresh && vision_command_.mode == 1U) && dt_s > 0.0f)
   {
     const float target_velocity = std::clamp(
@@ -361,37 +466,22 @@ void Gimbal::Run(float dt_s, uint32_t now_ms)
   yaw_.torque = yaw_controller_.Compute(yaw_.target, yaw_.angle, yaw_.velocity,
                                         dt_s, yaw_velocity_feedforward,
                                         yaw_acceleration_feedforward);
+  yaw_.torque = ApplySmallYawLimit(yaw_.torque);
   big_yaw_.torque = big_yaw_controller_.Compute(
       big_yaw_.target, big_yaw_.angle, big_yaw_.velocity, dt_s,
       big_yaw_velocity_feedforward);
-  const float gravity_torque = PitchGravityTorque();
-  if (param::gimbal::gravity_test.enabled)
-  {
-    // Keep the position loop bypassed. The zero-speed loop only supplies
-    // damping; gravity feedforward carries the static load.
-    pitch_.torque = pitch_controller_.ComputeVelocity(
-        0.0f, pitch_.velocity, dt_s);
-    pitch_.torque += gravity_torque;
-  }
-  else
-  {
-    pitch_.torque = pitch_controller_.Compute(
-        pitch_.target, pitch_.angle, pitch_.velocity, dt_s,
-        pitch_velocity_feedforward, pitch_acceleration_feedforward);
-    pitch_.torque += gravity_torque;
-  }
+  pitch_.torque = pitch_controller_.Compute(
+      pitch_.target, pitch_.angle, pitch_.velocity, dt_s,
+      pitch_velocity_feedforward, pitch_acceleration_feedforward);
+  pitch_.torque += PitchGravityTorque();
   pitch_.torque = std::clamp(pitch_.torque,
                              -param::gimbal::dual_pid::pitch.V_max_output,
                              param::gimbal::dual_pid::pitch.V_max_output);
 
   PublishTorque(yaw_.torque, big_yaw_.torque, pitch_.torque);
-  if (param::gimbal::gravity_test.enabled)
+  if (param::gimbal::position_telemetry.enabled)
   {
-    SendGravityTestTelemetry(now_ms, pitch_.torque);
-  }
-  else if (param::gimbal::position_telemetry.enabled)
-  {
-    SendPitchPositionTelemetry(now_ms);
+    SendPositionTelemetry(now_ms);
   }
 }
 
@@ -436,17 +526,14 @@ void Gimbal::RunTorqueTest(float dt_s, uint32_t now_ms)
                                           param::gimbal::torque_test
                                               .input_timeout_ms)));
 
-  // Normal pitch target limiting is encoder based. Apply the same mechanical
-  // convention here, with an extra margin because raw torque has no position
-  // controller to stop it at the boundary.
+  // Raw torque has no position controller to stop it at the boundary. Use the
+  // measured motor-encoder endpoints directly and retain a safety margin.
   const float margin =
       param::gimbal::torque_test.limit_margin_deg * kDegreesToRadians;
-  const float encoder_lower_limit = -kPitchUpLimit + margin;
-  const float encoder_upper_limit = -kPitchDownLimit - margin;
-  const bool inside_limits = pitch_encoder_angle_ > encoder_lower_limit &&
-                             pitch_encoder_angle_ < encoder_upper_limit;
+  const float encoder_lower_limit = kPitchTorqueEncoderLowerLimit + margin;
+  const float encoder_upper_limit = kPitchTorqueEncoderUpperLimit - margin;
 
-  if (!input_fresh || !inside_limits)
+  if (!input_fresh)
   {
     torque_test_requested_nm_ = 0.0f;
     torque_test_applied_nm_ = 0.0f;
@@ -454,11 +541,28 @@ void Gimbal::RunTorqueTest(float dt_s, uint32_t now_ms)
   }
   else
   {
+    // At a limit, block only torque that pushes farther out. Torque pointing
+    // back into the valid travel remains available, so calibration can start
+    // with Pitch resting at either mechanical endpoint.
+    float safe_requested_torque = torque_test_requested_nm_;
+    const bool pushes_below_lower_limit =
+        pitch_encoder_angle_ <= encoder_lower_limit &&
+        safe_requested_torque < 0.0f;
+    const bool pushes_above_upper_limit =
+        pitch_encoder_angle_ >= encoder_upper_limit &&
+        safe_requested_torque > 0.0f;
+    if (pushes_below_lower_limit || pushes_above_upper_limit)
+    {
+      safe_requested_torque = 0.0f;
+      // Do not slew an already unsafe torque down: remove it immediately.
+      torque_test_applied_nm_ = 0.0f;
+    }
+
     const float max_step =
         param::gimbal::torque_test.torque_slew_rate_nm_per_s *
         std::max(dt_s, 0.0f);
     torque_test_applied_nm_ +=
-        std::clamp(torque_test_requested_nm_ - torque_test_applied_nm_,
+        std::clamp(safe_requested_torque - torque_test_applied_nm_,
                    -max_step, max_step);
   }
 
@@ -489,8 +593,26 @@ void Gimbal::SendTorqueTestTelemetry(uint32_t now_ms, float target_torque)
       target_torque,
       pitch_.measured_torque,
       pitch_.angle,
+      pitch_encoder_angle_,
   };
-  (void)vofa->Send(channels, 3, "pitch_torque_test");
+  (void)vofa->Send(channels, 4, "pitch_torque_test");
+}
+
+void Gimbal::RunGravityTest(float dt_s, uint32_t now_ms)
+{
+  // Keep the position loop bypassed. The zero-speed loop supplies damping,
+  // while gravity feedforward carries the static load. Yaw axes remain idle.
+  const float gravity_torque = PitchGravityTorque();
+  const float velocity_torque =
+      pitch_controller_.ComputeVelocity(0.0f, pitch_.velocity, dt_s);
+  pitch_.torque = std::clamp(
+      velocity_torque + gravity_torque,
+      -param::gimbal::dual_pid::pitch.V_max_output,
+      param::gimbal::dual_pid::pitch.V_max_output);
+  yaw_.torque = 0.0f;
+  big_yaw_.torque = 0.0f;
+  PublishTorque(0.0f, 0.0f, pitch_.torque);
+  SendGravityTestTelemetry(now_ms, pitch_.torque);
 }
 
 void Gimbal::SendGravityTestTelemetry(uint32_t now_ms, float gravity_torque)
@@ -517,7 +639,32 @@ void Gimbal::SendGravityTestTelemetry(uint32_t now_ms, float gravity_torque)
   (void)vofa->Send(channels, 3, "pitch_gravity_test");
 }
 
-void Gimbal::SendPitchPositionTelemetry(uint32_t now_ms)
+void Gimbal::SendYawLimitTelemetry(uint32_t now_ms)
+{
+  if (static_cast<uint32_t>(now_ms - yaw_limit_telemetry_ms_) <
+      static_cast<uint32_t>(
+          param::gimbal::yaw_limit_test.telemetry_period_ms))
+  {
+    return;
+  }
+  yaw_limit_telemetry_ms_ = now_ms;
+
+  auto* vofa = UserApp::Debug::GetVofaPlus();
+  if (vofa == nullptr)
+  {
+    return;
+  }
+
+  const float channels[] = {
+      yaw_motor_encoder_angle_,
+      yaw_motor_relative_velocity_,
+      big_yaw_motor_angle_,
+      big_yaw_motor_velocity_,
+  };
+  (void)vofa->Send(channels, 4, "yaw_limit_test");
+}
+
+void Gimbal::SendPositionTelemetry(uint32_t now_ms)
 {
   if (static_cast<uint32_t>(now_ms - position_telemetry_ms_) <
       static_cast<uint32_t>(param::gimbal::position_telemetry.period_ms))
@@ -532,21 +679,129 @@ void Gimbal::SendPitchPositionTelemetry(uint32_t now_ms)
     return;
   }
 
+  const AxisState* axis = nullptr;
+  switch (param::gimbal::position_telemetry.axis)
+  {
+    case 0:
+      axis = &yaw_;
+      break;
+    case 1:
+      axis = &big_yaw_;
+      break;
+    case 2:
+      axis = &pitch_;
+      break;
+    default:
+      return;
+  }
+
+  const float channels[] = {axis->target, axis->angle};
+  (void)vofa->Send(channels, 2, "position_telemetry");
+}
+
+void Gimbal::SendImuTelemetry(uint32_t now_ms)
+{
+  if (!imu_received_ || !imu_thermal_received_ ||
+      static_cast<uint32_t>(now_ms - imu_telemetry_ms_) <
+          static_cast<uint32_t>(param::gimbal::imu_telemetry.period_ms))
+  {
+    return;
+  }
+  imu_telemetry_ms_ = now_ms;
+
+  auto* vofa = UserApp::Debug::GetVofaPlus();
+  if (vofa == nullptr)
+  {
+    return;
+  }
+
   const float channels[] = {
-      pitch_.target,
-      pitch_.angle,
+      imu_thermal_.temperature_celsius,
+      imu_thermal_.pid_output,
+      imu_thermal_.pwm_duty_cycle,
+      yaw_.angle,
   };
-  (void)vofa->Send(channels, 2, "pitch_position");
+  (void)vofa->Send(channels, 4, "imu_telemetry");
+}
+
+void Gimbal::ReceiveLoopPidCommand()
+{
+  auto* vofa = UserApp::Debug::GetVofaPlus();
+  if (vofa == nullptr)
+  {
+    return;
+  }
+
+  float gains[3]{};
+  if (vofa->Receive(gains, 3) != debug::vofa_plus::VofaPlus::Result::OK)
+  {
+    return;
+  }
+
+  if (!std::isfinite(gains[0]) || !std::isfinite(gains[1]) ||
+      !std::isfinite(gains[2]))
+  {
+    return;
+  }
+
+  PidParameters* active_parameters = nullptr;
+  CascadeController* active_controller = nullptr;
+  const PidParameters* position_parameters = nullptr;
+  const PidParameters* velocity_parameters = nullptr;
+  float position_feedforward = 0.0f;
+  const bool position_loop_test = param::gimbal::velocity_test.loop == 1;
+  switch (param::gimbal::velocity_test.axis)
+  {
+    case 0:
+      active_parameters = position_loop_test ? &yaw_position_parameters_
+                                             : &yaw_velocity_parameters_;
+      active_controller = &yaw_controller_;
+      position_parameters = &yaw_position_parameters_;
+      velocity_parameters = &yaw_velocity_parameters_;
+      position_feedforward = param::gimbal::dual_pid::yaw.P_ff;
+      break;
+    case 1:
+      active_parameters = position_loop_test ? &big_yaw_position_parameters_
+                                             : &big_yaw_velocity_parameters_;
+      active_controller = &big_yaw_controller_;
+      position_parameters = &big_yaw_position_parameters_;
+      velocity_parameters = &big_yaw_velocity_parameters_;
+      position_feedforward = param::gimbal::dual_pid::big_yaw.P_ff;
+      break;
+    case 2:
+      active_parameters = position_loop_test ? &pitch_position_parameters_
+                                             : &pitch_velocity_parameters_;
+      active_controller = &pitch_controller_;
+      position_parameters = &pitch_position_parameters_;
+      velocity_parameters = &pitch_velocity_parameters_;
+      position_feedforward = param::gimbal::dual_pid::pitch.P_ff;
+      break;
+    default:
+      return;
+  }
+
+  active_parameters->kp = gains[0];
+  active_parameters->ki = gains[1];
+  active_parameters->kd = gains[2];
+  // Configure resets the integral and derivative history, preventing a stale
+  // controller state from producing a transient after a live gain update.
+  active_controller->Configure(*position_parameters, *velocity_parameters,
+                               position_feedforward);
 }
 
 void Gimbal::RunVelocityTest(float dt_s, uint32_t now_ms)
 {
+  ReceiveLoopPidCommand();
+
   if (!velocity_test_running_)
   {
     velocity_test_wave_.reset();
     yaw_controller_.Reset();
     big_yaw_controller_.Reset();
     pitch_controller_.Reset();
+    yaw_position_test_center_ = yaw_.angle;
+    big_yaw_position_test_center_ = big_yaw_.angle;
+    big_yaw_position_test_hold_target_ = big_yaw_.angle;
     velocity_test_running_ = true;
   }
 
@@ -556,8 +811,14 @@ void Gimbal::RunVelocityTest(float dt_s, uint32_t now_ms)
     return;
   }
 
-  const float target_velocity = velocity_test_wave_.getOutput();
-  float actual_velocity = 0.0f;
+  const bool position_loop_test = param::gimbal::velocity_test.loop == 1;
+  float loop_target = velocity_test_wave_.getOutput();
+  if (position_loop_test)
+  {
+    loop_target += param::gimbal::velocity_test.position_zero_deg *
+                   kDegreesToRadians;
+  }
+  float loop_feedback = 0.0f;
   float commanded_torque = 0.0f;
   float measured_torque = 0.0f;
   float yaw_torque = 0.0f;
@@ -567,23 +828,88 @@ void Gimbal::RunVelocityTest(float dt_s, uint32_t now_ms)
   switch (param::gimbal::velocity_test.axis)
   {
     case 0:
-      actual_velocity = yaw_.velocity;
-      commanded_torque = yaw_controller_.ComputeVelocity(
-          target_velocity, actual_velocity, dt_s);
+      if (position_loop_test)
+      {
+        // Match the production control coordinates: absolute yaw angle and
+        // absolute IMU yaw rate. Centre the sine trajectory on the attitude at
+        // test entry, while retaining the relative encoder only for mechanical
+        // travel protection.
+        loop_target = yaw_position_test_center_ +
+                      velocity_test_wave_.getOutput();
+        const float margin =
+            param::gimbal::yaw_limit.margin_deg * kDegreesToRadians;
+        const float left_relative_limit = std::remainder(
+            param::gimbal::yaw_limit.small_yaw_left_limit_rad -
+                param::gimbal::yaw_limit.small_yaw_encoder_center_rad,
+            kTwoPi) - margin;
+        const float right_relative_limit = std::remainder(
+            param::gimbal::yaw_limit.small_yaw_right_limit_rad -
+                param::gimbal::yaw_limit.small_yaw_encoder_center_rad,
+            kTwoPi) + margin;
+        loop_target = std::clamp(
+            loop_target, big_yaw_.angle + right_relative_limit,
+            big_yaw_.angle + left_relative_limit);
+        loop_feedback = yaw_.angle;
+        commanded_torque = yaw_controller_.Compute(
+            loop_target, loop_feedback, yaw_.velocity, dt_s);
+
+        // The normal gimbal path controls both yaw stages. Hold the big-yaw
+        // attitude during this test so reaction torque cannot leave it free and
+        // change the plant being tuned.
+        big_yaw_torque = big_yaw_controller_.Compute(
+            big_yaw_position_test_hold_target_, big_yaw_.angle,
+            big_yaw_.velocity, dt_s);
+      }
+      else
+      {
+        // Tune against the same absolute yaw-rate feedback used by the normal
+        // gimbal controller. The GM6020 feedback is integer RPM (about
+        // 0.105 rad/s per count) and produces a high-frequency limit cycle at
+        // low speed when used directly here.
+        loop_feedback = yaw_.velocity;
+        commanded_torque = yaw_controller_.ComputeVelocity(
+            loop_target, loop_feedback, dt_s);
+      }
       measured_torque = yaw_.measured_torque;
+      commanded_torque = ApplySmallYawLimit(commanded_torque);
       yaw_torque = commanded_torque;
       break;
     case 1:
-      actual_velocity = big_yaw_.velocity;
-      commanded_torque = big_yaw_controller_.ComputeVelocity(
-          target_velocity, actual_velocity, dt_s);
+      if (position_loop_test)
+      {
+        // Use the same reconstructed absolute attitude and rate as the normal
+        // remote-control path. Centre the test trajectory on the attitude at
+        // test entry so enabling the test cannot command a jump to motor zero.
+        loop_target = big_yaw_position_test_center_ +
+                      velocity_test_wave_.getOutput();
+        loop_feedback = big_yaw_.angle;
+        commanded_torque = big_yaw_controller_.Compute(
+            loop_target, loop_feedback, big_yaw_.velocity, dt_s);
+      }
+      else
+      {
+        loop_feedback = big_yaw_.velocity;
+        commanded_torque = big_yaw_controller_.ComputeVelocity(
+            loop_target, loop_feedback, dt_s);
+      }
       measured_torque = big_yaw_.measured_torque;
       big_yaw_torque = commanded_torque;
       break;
     case 2:
-      actual_velocity = pitch_.velocity;
-      commanded_torque = pitch_controller_.ComputeVelocity(
-          target_velocity, actual_velocity, dt_s);
+      if (position_loop_test)
+      {
+        loop_feedback = pitch_.angle;
+        loop_target = std::clamp(loop_target, PitchControlLowerLimit(),
+                                 PitchControlUpperLimit());
+        commanded_torque = pitch_controller_.Compute(
+            loop_target, loop_feedback, pitch_.velocity, dt_s);
+      }
+      else
+      {
+        loop_feedback = pitch_.velocity;
+        commanded_torque = pitch_controller_.ComputeVelocity(
+            loop_target, loop_feedback, dt_s);
+      }
       commanded_torque += PitchGravityTorque();
       commanded_torque = std::clamp(
           commanded_torque,
@@ -601,7 +927,7 @@ void Gimbal::RunVelocityTest(float dt_s, uint32_t now_ms)
   big_yaw_.torque = big_yaw_torque;
   pitch_.torque = pitch_torque;
   PublishTorque(yaw_torque, big_yaw_torque, pitch_torque);
-  SendVelocityTelemetry(now_ms, target_velocity, actual_velocity,
+  SendVelocityTelemetry(now_ms, loop_target, loop_feedback,
                         commanded_torque, measured_torque);
 }
 
@@ -623,9 +949,36 @@ void Gimbal::SendVelocityTelemetry(uint32_t now_ms, float target_velocity,
     return;
   }
 
-  const float channels[] = {target_velocity, actual_velocity,
-                            commanded_torque, measured_torque};
-  (void)vofa->Send(channels, 4, "speed_loop");
+  const bool position_loop_test = param::gimbal::velocity_test.loop == 1;
+  const PidParameters* active_parameters = nullptr;
+  switch (param::gimbal::velocity_test.axis)
+  {
+    case 0:
+      active_parameters = position_loop_test ? &yaw_position_parameters_
+                                             : &yaw_velocity_parameters_;
+      break;
+    case 1:
+      active_parameters = position_loop_test ? &big_yaw_position_parameters_
+                                             : &big_yaw_velocity_parameters_;
+      break;
+    case 2:
+      active_parameters = position_loop_test ? &pitch_position_parameters_
+                                             : &pitch_velocity_parameters_;
+      break;
+    default:
+      return;
+  }
+  const float channels[] = {
+      target_velocity,
+      actual_velocity,
+      commanded_torque,
+      measured_torque,
+      active_parameters->kp,
+      active_parameters->ki,
+      active_parameters->kd,
+  };
+  (void)vofa->Send(channels, 7,
+                   position_loop_test ? "position_loop" : "speed_loop");
 }
 
 void Gimbal::ReceiveFeedback(uint32_t now_ms)
@@ -634,7 +987,11 @@ void Gimbal::ReceiveFeedback(uint32_t now_ms)
   {
     const auto feedback = yaw_subscriber_.GetData();
     yaw_subscriber_.StartWaiting();
-    yaw_motor_relative_angle_ = feedback.position_rad;
+    yaw_motor_encoder_angle_ = feedback.position_rad;
+    yaw_motor_relative_angle_ = std::remainder(
+        yaw_motor_encoder_angle_ -
+            param::gimbal::yaw_limit.small_yaw_encoder_center_rad,
+        kTwoPi);
     yaw_motor_relative_velocity_ = feedback.velocity_rad_per_sec;
     yaw_.measured_torque = feedback.torque_nm;
     yaw_feedback_ms_ = now_ms;
@@ -647,6 +1004,11 @@ void Gimbal::ReceiveFeedback(uint32_t now_ms)
   {
     const auto feedback = big_yaw_subscriber_.GetData();
     big_yaw_subscriber_.StartWaiting();
+    big_yaw_motor_angle_ = std::remainder(
+        feedback.position_rad -
+            param::gimbal::yaw_limit.big_yaw_encoder_center_rad,
+        kTwoPi);
+    big_yaw_motor_velocity_ = feedback.velocity_rad_per_sec;
     big_yaw_.measured_torque = feedback.torque_nm;
     big_yaw_feedback_ms_ = now_ms;
     big_yaw_received_ = true;
@@ -667,6 +1029,12 @@ void Gimbal::ReceiveFeedback(uint32_t now_ms)
     UpdateAttitude(feedback);
     imu_feedback_ms_ = now_ms;
     imu_received_ = true;
+  }
+  if (imu_thermal_subscriber_.Available())
+  {
+    imu_thermal_ = imu_thermal_subscriber_.GetData();
+    imu_thermal_subscriber_.StartWaiting();
+    imu_thermal_received_ = true;
   }
 
   big_yaw_.angle = yaw_.angle - yaw_motor_relative_angle_;
@@ -787,15 +1155,38 @@ void Gimbal::UpdateAttitude(const VqfOutput<float>& imu)
   const float gyro_pitch = gyro.x * std::sin(shift) + gyro.y * std::cos(shift);
   yaw_.angle = continuous_yaw_;
   yaw_.velocity = gyro.z * std::cos(pitch) - gyro_roll * std::sin(pitch);
-  pitch_.angle = pitch;
-  pitch_.velocity = gyro_pitch;
+  // Control/protocol convention: pitching the muzzle downward is positive.
+  pitch_.angle = -pitch;
+  pitch_.velocity = -gyro_pitch;
 }
 
 float Gimbal::PitchGravityTorque() const
 {
-  return param::gimbal::param.gravity_w1 * std::sin(pitch_.angle) +
+  // The fitted model used the former up-positive IMU angle. Since
+  // old_pitch = -pitch_.angle, only the sine coefficient changes sign.
+  return -param::gimbal::param.gravity_w1 * std::sin(pitch_.angle) +
          param::gimbal::param.gravity_w2 * std::cos(pitch_.angle) +
          param::gimbal::param.gravity_w3;
+}
+
+float Gimbal::ApplySmallYawLimit(float torque) const
+{
+  const float margin =
+      param::gimbal::yaw_limit.margin_deg * kDegreesToRadians;
+  const float left_limit = std::remainder(
+      param::gimbal::yaw_limit.small_yaw_left_limit_rad -
+          param::gimbal::yaw_limit.small_yaw_encoder_center_rad,
+      kTwoPi);
+  const float right_limit = std::remainder(
+      param::gimbal::yaw_limit.small_yaw_right_limit_rad -
+          param::gimbal::yaw_limit.small_yaw_encoder_center_rad,
+      kTwoPi);
+
+  const bool pushes_left =
+      yaw_motor_relative_angle_ >= left_limit - margin && torque > 0.0f;
+  const bool pushes_right =
+      yaw_motor_relative_angle_ <= right_limit + margin && torque < 0.0f;
+  return (pushes_left || pushes_right) ? 0.0f : torque;
 }
 
 void Gimbal::EnterSafeState()
@@ -840,6 +1231,47 @@ bool Gimbal::FeedbackHealthy(uint32_t now_ms) const
          !TimedOut(now_ms, big_yaw_feedback_ms_, feedback_timeout_ms_) &&
          !TimedOut(now_ms, pitch_feedback_ms_, feedback_timeout_ms_) &&
          !TimedOut(now_ms, imu_feedback_ms_, feedback_timeout_ms_);
+}
+
+bool Gimbal::PitchFeedbackHealthy(uint32_t now_ms) const
+{
+  return pitch_received_ &&
+         !TimedOut(now_ms, pitch_feedback_ms_, feedback_timeout_ms_);
+}
+
+bool Gimbal::ImuFeedbackHealthy(uint32_t now_ms) const
+{
+  return imu_received_ &&
+         !TimedOut(now_ms, imu_feedback_ms_, feedback_timeout_ms_);
+}
+
+bool Gimbal::YawFeedbackHealthy(uint32_t now_ms) const
+{
+  return yaw_received_ && big_yaw_received_ &&
+         !TimedOut(now_ms, yaw_feedback_ms_, feedback_timeout_ms_) &&
+         !TimedOut(now_ms, big_yaw_feedback_ms_, feedback_timeout_ms_);
+}
+
+bool Gimbal::LoopTestFeedbackHealthy(uint32_t now_ms) const
+{
+  const bool yaw_healthy =
+      yaw_received_ && !TimedOut(now_ms, yaw_feedback_ms_, feedback_timeout_ms_);
+  const bool big_yaw_healthy =
+      big_yaw_received_ &&
+      !TimedOut(now_ms, big_yaw_feedback_ms_, feedback_timeout_ms_);
+
+  switch (param::gimbal::velocity_test.axis)
+  {
+    case 0:
+      return yaw_healthy && ImuFeedbackHealthy(now_ms) &&
+             (param::gimbal::velocity_test.loop != 1 || big_yaw_healthy);
+    case 1:
+      return yaw_healthy && big_yaw_healthy && ImuFeedbackHealthy(now_ms);
+    case 2:
+      return PitchFeedbackHealthy(now_ms) && ImuFeedbackHealthy(now_ms);
+    default:
+      return false;
+  }
 }
 
 bool Gimbal::TimedOut(uint32_t now_ms, uint32_t timestamp_ms, uint32_t timeout_ms)

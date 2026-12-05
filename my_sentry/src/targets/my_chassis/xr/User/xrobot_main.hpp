@@ -40,11 +40,11 @@
   static const LibXR::Quaternion<float> xr_bmi088_rotation = {1.0f, 0.0f, 0.0f, 0.0f};
   static const LibXR::PID<float>::Param xr_bmi088_pid_param = {
       .k = 1.0f,
-      .p = 0.0f,
+      .p = 4.5f,
       .i = 0.0f,
       .d = 0.0f,
       .i_limit = 0.0f,
-      .out_limit = 0.0f,
+      .out_limit = 0.1f,
       .cycle = false,
 #line 37 "User/xrobot.yaml"
   };
@@ -216,4 +216,4 @@
 // xrobot: depends "../Modules/scu-hotpot/VQFModule/Algorithm/VQF/detail/VQFCore.hpp"
 // xrobot: depends "../Modules/scu-hotpot/VQFModule/Algorithm/VQF/detail/VQFCore.tpp"
 // xrobot: depends "../Modules/scu-hotpot/VQFModule/VQFModule.hpp"
-// xrobot: digest beae4d53490769d165a35571580c0a3addee403affa37fd984a4763e44777609
+// xrobot: digest f4e2023ed26fda8c3674baf5172491faac6012b3bd392a7d6345f4e71f5ef58c

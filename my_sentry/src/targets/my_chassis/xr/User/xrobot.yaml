@@ -36,11 +36,11 @@ modules:
       - rotation: '{1.0f, 0.0f, 0.0f, 0.0f}'
       - pid_param:
           k: 1.0f
-          p: 0.0f
+          p: 4.5f
           i: 0.0f
           d: 0.0f
           i_limit: 0.0f
-          out_limit: 0.0f
+          out_limit: 0.1f
           cycle: false
       - gyro_topic_name: "bmi088_gyro"
       - accl_topic_name: "bmi088_accl"

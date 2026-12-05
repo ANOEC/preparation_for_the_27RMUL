@@ -45,7 +45,7 @@ modules:
       - motor_type: DMMotor::MotorType::DM_J4310_2EC
       - control_mode: DMMotor::ControlMode::ONE_TO_FOUR
       - actual_total_ratio: 10.0f
-      - init_pos_degree: 29.2724f
+      - init_pos_degree: 189.1846f
       - p_max: 12.5f
       - v_max: 30.0f
       - t_max: 12.5f
@@ -66,7 +66,7 @@ modules:
   - module: scu-hotpot/DJIMotor
     id: fri_left
     args:
-      - id: 1
+      - id: 2
       - type: DJIMotor::MotorType::M3508
       - actual_total_ratio: 1.0f
       - init_pos_degree: 0.0f
@@ -76,7 +76,7 @@ modules:
   - module: scu-hotpot/DJIMotor
     id: fri_right
     args:
-      - id: 2
+      - id: 1
       - type: DJIMotor::MotorType::M3508
       - actual_total_ratio: 1.0f
       - init_pos_degree: 0.0f
@@ -86,7 +86,7 @@ modules:
   - module: scu-hotpot/DJIMotor
     id: pluck
     args:
-      - id: 3
+      - id: 4
       - type: DJIMotor::MotorType::M2006
       - actual_total_ratio: 36.0f
       - init_pos_degree: 0.0f
@@ -110,7 +110,7 @@ modules:
           magDistRejectionEnabled: true
           biasSigmaInit: float(0.5)
           biasForgettingTime: float(100.0)
-          biasClip: float(2.0)
+          biasClip: float(5.0)
           biasSigmaMotion: float(0.1)
           biasVerticalForgettingFactor: float(0.0001)
           biasSigmaRest: float(0.03)
@@ -155,11 +155,11 @@ modules:
       - rotation: '{1.0f, 0.0f, 0.0f, 0.0f}'
       - pid_param:
           k: 1.0f
-          p: 0.0f
+          p: 4.5f
           i: 0.0f
           d: 0.0f
           i_limit: 0.0f
-          out_limit: 0.0f
+          out_limit: 0.1f
           cycle: false
       - gyro_topic_name: "bmi088_gyro"
       - accl_topic_name: "bmi088_accl"

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "BMI088.hpp"
 #include "DJIMotor.hpp"
 #include "DMMotor.hpp"
 #include "VQFModule.hpp"
@@ -11,7 +12,6 @@
 #include "app/remote/remote.hpp"
 #include "topic.hpp"
 #include "wave/sine.hpp"
-#include "wave/triangle.hpp"
 
 namespace UserApp::Gimbal
 {
@@ -39,17 +39,26 @@ class Gimbal
   void UpdateAttitude(const VqfOutput<float>& imu);
   static float NearestEquivalentAngle(float wrapped_target, float reference);
   float PitchGravityTorque() const;
+  float ApplySmallYawLimit(float torque) const;
   void EnterSafeState();
   void ReceiveTorqueTestCommand(uint32_t now_ms, bool accept_command);
   void RunTorqueTest(float dt_s, uint32_t now_ms);
+  void RunGravityTest(float dt_s, uint32_t now_ms);
   void SendTorqueTestTelemetry(uint32_t now_ms, float target_torque);
   void SendGravityTestTelemetry(uint32_t now_ms, float gravity_torque);
-  void SendPitchPositionTelemetry(uint32_t now_ms);
+  void SendYawLimitTelemetry(uint32_t now_ms);
+  void SendPositionTelemetry(uint32_t now_ms);
+  void SendImuTelemetry(uint32_t now_ms);
+  void ReceiveLoopPidCommand();
   void RunVelocityTest(float dt_s, uint32_t now_ms);
   void SendVelocityTelemetry(uint32_t now_ms, float target_velocity,
                              float actual_velocity, float commanded_torque,
                              float measured_torque);
   void PublishTorque(float yaw, float big_yaw, float pitch);
+  bool PitchFeedbackHealthy(uint32_t now_ms) const;
+  bool ImuFeedbackHealthy(uint32_t now_ms) const;
+  bool YawFeedbackHealthy(uint32_t now_ms) const;
+  bool LoopTestFeedbackHealthy(uint32_t now_ms) const;
   bool FeedbackHealthy(uint32_t now_ms) const;
   static bool TimedOut(uint32_t now_ms, uint32_t timestamp_ms,
                        uint32_t timeout_ms);
@@ -74,8 +83,11 @@ class Gimbal
   AxisState yaw_{};
   AxisState big_yaw_{};
   AxisState pitch_{};
+  float yaw_motor_encoder_angle_ = 0.0f;
   float yaw_motor_relative_angle_ = 0.0f;
   float yaw_motor_relative_velocity_ = 0.0f;
+  float big_yaw_motor_angle_ = 0.0f;
+  float big_yaw_motor_velocity_ = 0.0f;
   float big_yaw_target_offset_ = 0.0f;
   float pitch_encoder_angle_ = 0.0f;
   Remote::GimbalCommand command_{};
@@ -96,14 +108,23 @@ class Gimbal
   CascadeController yaw_controller_{};
   CascadeController big_yaw_controller_{};
   CascadeController pitch_controller_{};
+  PidParameters yaw_position_parameters_{};
+  PidParameters yaw_velocity_parameters_{};
+  PidParameters big_yaw_position_parameters_{};
+  PidParameters big_yaw_velocity_parameters_{};
+  PidParameters pitch_position_parameters_{};
+  PidParameters pitch_velocity_parameters_{};
   Wave::SineWaveGenerator patrol_yaw_wave_{};
   Wave::SineWaveGenerator patrol_pitch_wave_{};
   Wave::SineWaveGenerator patrol_upper_pitch_wave_{};
   bool patrol_running_ = false;
   Wave::SineWaveGenerator pitch_position_test_wave_{};
   bool pitch_position_test_running_ = false;
-  Wave::Triangle velocity_test_wave_{};
+  Wave::SineWaveGenerator velocity_test_wave_{};
   bool velocity_test_running_ = false;
+  float yaw_position_test_center_ = 0.0f;
+  float big_yaw_position_test_center_ = 0.0f;
+  float big_yaw_position_test_hold_target_ = 0.0f;
   uint32_t velocity_telemetry_ms_ = 0;
   float torque_test_requested_nm_ = 0.0f;
   float torque_test_applied_nm_ = 0.0f;
@@ -111,12 +132,18 @@ class Gimbal
   uint32_t torque_test_telemetry_ms_ = 0;
   bool torque_test_command_received_ = false;
   uint32_t gravity_test_telemetry_ms_ = 0;
+  uint32_t yaw_limit_telemetry_ms_ = 0;
   uint32_t position_telemetry_ms_ = 0;
+  uint32_t imu_telemetry_ms_ = 0;
+  BMI088ThermalTelemetry imu_thermal_{};
+  bool imu_thermal_received_ = false;
 
   LibXR::Topic::ASyncSubscriber<DJIMotor::SolvedFeedback> yaw_subscriber_;
   LibXR::Topic::ASyncSubscriber<DMMotor::SolvedFeedback> big_yaw_subscriber_;
   LibXR::Topic::ASyncSubscriber<DMMotor::SolvedFeedback> pitch_subscriber_;
   LibXR::Topic::ASyncSubscriber<VqfOutput<float>> imu_subscriber_;
+  LibXR::Topic::ASyncSubscriber<BMI088ThermalTelemetry>
+      imu_thermal_subscriber_;
   LibXR::Topic::ASyncSubscriber<Remote::GimbalCommand> command_subscriber_;
   LibXR::Topic::ASyncSubscriber<Host::GimbalCommand> vision_command_subscriber_;
   LibXR::Topic::ASyncSubscriber<std::uint64_t> nav_mode_subscriber_;

@@ -94,21 +94,6 @@ class ChassisInputAdapter
     {
       UpdateDamageSpin(input, now_ms);
 
-      // The 2026 protocol defines 4 as "in game" and 5 as settlement.
-      // Preserve the reference sentry's navigation gating for these values.
-      const bool navigation_allowed = input.game_progress == 0U ||
-                                      input.game_progress == 4U ||
-                                      input.game_progress == 5U;
-      if (!navigation_allowed)
-      {
-        requested_vx = 0.0F;
-        requested_vy = 0.0F;
-      }
-      else
-      {
-        requested_vx = -requested_vx;
-      }
-
       if (requested_mode == UserApp::Command::ChassisMode::SPIN &&
           !(input.game_progress == 0U ||
             (input.game_progress == 4U &&

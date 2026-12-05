@@ -23,6 +23,8 @@ using namespace LibXR;
 #include "app/host/task.hpp"
 #include "app/log/log.hpp"
 #include "task_generated.hpp"
+#include "app/buzzer/you_buzzer.hpp"
+
 /* User Code End 1 */
 
 extern FDCAN_HandleTypeDef hfdcan1;
@@ -147,6 +149,9 @@ extern "C" void app_main(void)
   UserApp::Debug::InitializeVofaPlus(usart10);
   UserApp::Host::Initialize(usb_otg_hs_cdc, usb_otg_hs_cdc2);
   UserApp::Log::Initialize(pwm_tim12_ch2);
+  static UserApp::Buzzer::YouBuzzer you_buzzer(pwm_tim12_ch2);
+  HAL_Delay(1000);
+  // you_buzzer.Play();
   all_tasks_start();
   /* User Code End 3 */
   XROBOT_MAIN();

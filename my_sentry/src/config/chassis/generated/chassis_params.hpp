@@ -9,8 +9,8 @@ namespace param::chassis {
     struct imu_t {
         static constexpr float constant_temperature = 50.0f;
         static constexpr float horizontal_shift = 0.0f;
-        static constexpr float offset_x = 0.0f;
-        static constexpr float offset_y = 0.1855f;
+        static constexpr float offset_x = 0.13f;
+        static constexpr float offset_y = 0.033f;
         static constexpr float w01 = 50.0f;
         static constexpr float w02 = 50.0f;
         static constexpr float w03 = 50.0f;
@@ -21,10 +21,10 @@ namespace param::chassis {
         static constexpr float brake_x = 2.0f;
         static constexpr float brake_y = 2.0f;
         static constexpr float car_height = 0.0656f;
-        static constexpr float car_length = 0.37335238f;
-        static constexpr float car_r = 0.264f;
-        static constexpr float car_weight = 23.0f;
-        static constexpr float car_wide = 0.37335238f;
+        static constexpr float car_length = 0.37018f;
+        static constexpr float car_r = 0.26176f;
+        static constexpr float car_weight = 20.08f;
+        static constexpr float car_wide = 0.37018f;
         static constexpr float chassis_sin_period1 = 0.5f;
         static constexpr float chassis_sin_period2 = 0.3f;
         static constexpr float chassis_sin_period3 = 0.13f;
@@ -44,6 +44,7 @@ namespace param::chassis {
         static constexpr float translation_acceleration = 10.5f;
         static constexpr float turn_over_angle = 45.0f;
         static constexpr float turn_over_free_angle = 20.0f;
+        static constexpr float wheel_frame_offset = 0.0f;
         static constexpr float width_bias = 0.0f;
         static constexpr float yaw_acceleration = 700.0f;
     };
@@ -64,9 +65,9 @@ namespace param::chassis {
         struct follow_t {
             float error_threshold = 0.0f;
             float integral_limit = 0.0f;
-            float kd = 0.0f;
+            float kd = -4.0f;
             float ki = 0.0f;
-            float kp = 0.0f;
+            float kp = -6.0f;
             float max_output = 10.0f;
             float velocity_feedforward = 0.0f;
         };
@@ -143,5 +144,26 @@ namespace param::chassis {
         inline z_t z {};
 
     } // namespace pid
+
+    struct power_t {
+        static constexpr float cap_buffer_high = 230.0f;
+        static constexpr float cap_buffer_low = 30.0f;
+        static constexpr float cap_energy_joules = 2100.0f;
+        static constexpr float cap_energy_scale = 250.0f;
+        static constexpr float cap_extra_power = 300.0f;
+        static constexpr float k1 = 0.22f;
+        static constexpr float k2 = 1.2f;
+        static constexpr float k3 = 3.4f;
+        static constexpr float low_buffer_gain = 2.0f;
+        static constexpr float minimum_budget_ratio = 0.85f;
+        static constexpr float minimum_model_coefficient = 1e-05f;
+        static constexpr float referee_buffer_high = 60.0f;
+        static constexpr float referee_buffer_low = 50.0f;
+        static constexpr float referee_offline_power = 35.0f;
+        static constexpr bool rls_enabled = true;
+        static constexpr float rls_forgetting_factor = 0.999f;
+        static constexpr float rls_initial_covariance = 100.0f;
+    };
+    inline constexpr power_t power {};
 
 } // namespace param::chassis

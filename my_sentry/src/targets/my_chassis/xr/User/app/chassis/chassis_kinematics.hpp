@@ -25,6 +25,9 @@ public:
         // Effective distance from chassis centre to a wheel contact direction.
         // A value <= 0 selects hypot(wheelbase/2, track_width/2).
         float rotation_radius = 0.264f;
+        // Counter-clockwise angle from the logical chassis frame to the
+        // wheel-model frame. Both inverse and forward kinematics apply it.
+        float wheel_frame_offset = 0.0f;
         float max_wheel_speed = 0.0f; // rad/s; zero disables normalization.
     };
 

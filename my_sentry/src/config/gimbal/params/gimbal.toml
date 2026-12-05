@@ -28,21 +28,21 @@ output_limit = 0.0        # 控制器输出限幅
 
 # 小 yaw（GM6020）位置环和速度环参数。
 [[dual_pid.yaw]]
-P_kp = 16.0               # 位置环比例系数
+P_kp = 45.0               # 位置环比例系数
 P_max_output = 16384.0    # 位置环输出限幅；当前值基本不限制速度目标
-V_kp = 1.18544921875      # 速度环比例系数
+V_kp = 2.1      # 速度环比例系数
 V_max_output = 2.223      # 小 yaw 最大输出力矩，单位 N·m
 
 # 大 yaw（DM J4310）位置环和速度环参数。
 [[dual_pid.big_yaw]]
 P_kp = 10.0               # 位置环比例系数
 P_max_output = 16384.0    # 位置环输出限幅；当前值基本不限制速度目标
-V_kp = -2.5               # 速度环比例系数；负号用于适配电机安装方向
+V_kp = -1.2               # 速度环比例系数；负号用于适配电机安装方向
 V_max_output = 9.68625    # 大 yaw 最大输出力矩，单位 N·m
 
 # pitch（DM J4310）位置环和速度环参数。
 [[dual_pid.pitch]]
-P_kp = 20.0             # 位置环比例系数
+P_kp = 35.0             # 位置环比例系数
 P_max_output = 16384.0    # 位置环输出限幅；当前值基本不限制速度目标
 V_kp = 1.0                # 速度环比例系数
 V_ki = 0.0              # 速度环积分系数，用于消除稳态误差
@@ -87,17 +87,45 @@ amplitude = 7.5           # 巡逻摆幅，单位 °
 period = 1.0              # 完成一次往复运动的周期，单位 s
 offset = -22.5            # 巡逻中心相对零位的偏置，单位 °
 
-# 速度环三角波跟随测试。Pitch 测试会叠加重力补偿，仍受遥控器使能和反馈超时保护。
-# axis: 0=小 yaw (GM6020), 1=大 yaw (DM J4310), 2=pitch (DM J4310)。
+# 位置环/速度环正弦波跟随测试。目标以 offset 为中心，在 offset-amplitude 与 offset+amplitude 之间连续摆动。
+# 测试均不依赖遥控器。axis=0 仅要求小 Yaw；axis=1 仅要求大 Yaw；axis=2 要求 Pitch+IMU。
+
+
 [velocity_test]
 enabled = false
-axis = 0
-frequency_hz = 8   # 频率
-amplitude_rad_per_sec = 0.6   # 幅度
+axis = 2 # axis: 0=小 yaw (GM6020), 1=大 yaw (DM J4310), 2=pitch (DM J4310)。
+loop = 1 # loop: 0=速度环测试，1=位置环测试
+frequency_hz = 0.5   # 频率
+amplitude_rad_per_sec = 1   # 速度环目标幅度，单位 rad/s
 offset_rad_per_sec = 0.0
+position_amplitude_deg = 22.0 # 位置环目标幅度，单位 °
+position_zero_deg = 0.0       # 所选轴的机械零点，使用对应位置反馈坐标，单位 °
+position_offset_deg = 0.0     # 相对机械零点的中心偏置，单位 °
 telemetry_period_ms = 2
+# 可通过 VOFA+ 发送 `pid:Kp,Ki,Kd\n` 在线更新当前 axis + loop 对应的 PID；重启后恢复本文件配置。
 
-# Pitch 纯力矩标定。启用后绕过位置环、速度环和重力补偿，另外两个轴输出零力矩。
+# Yaw 机械限位被动测量。启用后三轴输出零力矩，仅要求两台 Yaw 电机反馈在线。
+[yaw_limit_test]
+enabled = false
+telemetry_period_ms = 10
+
+# Yaw 机械限位标定值。小 Yaw 原始编码器为 0～2π 环形角度。
+[yaw_limit]
+small_yaw_encoder_center_rad = 4.785940
+small_yaw_left_limit_rad = 5.947930
+small_yaw_right_limit_rad = 3.623950
+
+big_yaw_encoder_center_rad = 1.06612
+
+margin_deg = 2.0
+
+# Pitch 的 IMU 实测机械端点。正常控制目标会在两端各保留 margin_deg 安全余量。
+[pitch_limit]
+lower_angle_deg = -22.590752
+upper_angle_deg = 33.520839
+margin_deg = 2.0
+
+# Pitch 纯力矩标定。启用后绕过位置环、速度环、重力补偿和遥控器使能，另外两个轴输出零力矩；仅要求 Pitch 反馈在线。
 # VOFA+ 发送一次 `torque:目标力矩\n` 后锁存；发送新值或 torque:0 才会改变。
 [torque_test]
 enabled = false
@@ -105,17 +133,23 @@ max_abs_torque_nm = 9.0          # 输入力矩绝对值上限，单位 N·m
 torque_slew_rate_nm_per_s = 3.0  # 力矩目标斜坡速率，单位 N·m/s
 input_timeout_ms = 0             # 指令超时；0=关闭看门狗并持续保持最后一次输入，单位 ms
 telemetry_period_ms = 10         # VOFA+ 遥测周期，单位 ms
-limit_margin_deg = 2.0           # 距机械限位的保护余量，单位 °
+limit_margin_deg = 2.0           # 距机械限位的保护余量，单位 °；到达限位后仅允许朝安全行程方向输出力矩
 
-# Pitch 重力补偿 + 零速速度环测试。启用后绕过位置环，速度目标固定为 0 rad/s。
+# Pitch 重力补偿 + 零速速度环测试
 [gravity_test]
 enabled = false
 telemetry_period_ms = 10
 
-# 正常双环控制下的电机的位置遥测。
 [position_telemetry]
 enabled = true
+axis = 1 # axis: 0=小 yaw (GM6020), 1=大 yaw (DM J4310), 2=pitch (DM J4310)。
 period_ms = 10
+
+# BMI088 thermal-control and attitude telemetry.
+# VOFA channels: temperature(C), PID output, PWM duty cycle, continuous yaw(rad).
+[imu_telemetry]
+enabled = true
+period_ms = 20
 
 # 云台 IMU 安装和校准参数。
 [[imu]]
@@ -131,13 +165,13 @@ yaw_feedforward = 0.0          # 小 yaw 控制输出前馈系数
 big_yaw_feedforward = 0.0      # 大 yaw 控制输出前馈系数
 
 # pitch 重力补偿模型：Tg = w1·sin(pitch) + w2·cos(pitch) + w3。
-gravity_w1 = 0.5931            # 正弦项系数，单位 N·m
+gravity_w1 = 0.412696            # 正弦项系数，单位 N·m
 gravity_w2 = 0.0                # 余弦项系数，单位 N·m
-gravity_w3 = -0.5901            # 常量偏置，单位 N·m
+gravity_w3 = -0.502191           # 常量偏置，单位 N·m
 
 pitch_J = 0.0084               # pitch 轴等效转动惯量，单位 kg·m²
 # pitch_J = 0.018864           # 另一组曾使用的 pitch 惯量标定值
-pitch_velocity_ff_gain = 1.0   # pitch 目标角速度前馈增益，对遥控和正弦目标均生效
+pitch_velocity_ff_gain = 0.0   # pitch 目标角速度前馈增益，对遥控和正弦目标均生效
 
 # 小 yaw 等效转动惯量随 pitch 姿态变化的拟合系数和下限。
 yaw_J_w1 = 0.6460679           # 惯量拟合系数 1

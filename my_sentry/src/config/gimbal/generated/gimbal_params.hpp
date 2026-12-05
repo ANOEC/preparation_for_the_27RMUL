@@ -20,7 +20,7 @@ namespace param::gimbal {
             float V_integral_limit = 0.0f;
             float V_kd = 0.0f;
             float V_ki = 0.0f;
-            float V_kp = -2.5f;
+            float V_kp = -1.2f;
             float V_max_output = 9.68625f;
         };
         inline big_yaw_t big_yaw {};
@@ -31,7 +31,7 @@ namespace param::gimbal {
             float P_integral_limit = 0.0f;
             float P_kd = 0.0f;
             float P_ki = 0.0f;
-            float P_kp = 20.0f;
+            float P_kp = 40.0f;
             float P_max_output = 16384.0f;
             float V_error_threshold = 0.0f;
             float V_integral_limit = 20.0f;
@@ -48,13 +48,13 @@ namespace param::gimbal {
             float P_integral_limit = 0.0f;
             float P_kd = 0.0f;
             float P_ki = 0.0f;
-            float P_kp = 16.0f;
+            float P_kp = 45.0f;
             float P_max_output = 16384.0f;
             float V_error_threshold = 0.0f;
             float V_integral_limit = 0.0f;
             float V_kd = 0.0f;
             float V_ki = 0.0f;
-            float V_kp = 1.18544921875f;
+            float V_kp = 2.1f;
             float V_max_output = 2.223f;
         };
         inline yaw_t yaw {};
@@ -74,6 +74,12 @@ namespace param::gimbal {
         static constexpr float horizontal_shift = 90.0f;
     };
     inline constexpr imu_t imu {};
+
+    struct imu_telemetry_t {
+        bool enabled = true;
+        int period_ms = 20;
+    };
+    inline imu_telemetry_t imu_telemetry {};
 
     namespace leso {
 
@@ -109,13 +115,13 @@ namespace param::gimbal {
         float forward_compensation_big_yaw = 0.0f;
         float forward_compensation_yaw = 0.0f;
         float gimbal_lbg_bandwidth = 30.0f;
-        float gravity_w1 = 0.5931f;
+        float gravity_w1 = 0.412696f;
         float gravity_w2 = 0.0f;
-        float gravity_w3 = -0.5901f;
+        float gravity_w3 = -0.502191f;
         float pitch_J = 0.0084f;
         float pitch_limit_lpf_alpha = 0.2f;
         float pitch_max_vel = 4.2f;
-        float pitch_velocity_ff_gain = 1.0f;
+        float pitch_velocity_ff_gain = 0.0f;
         float yaw_J_min = 0.018f;
         float yaw_J_w1 = 0.6460679f;
         float yaw_J_w2 = -1.1799474f;
@@ -158,7 +164,15 @@ namespace param::gimbal {
 
     } // namespace patrol
 
+    struct pitch_limit_t {
+        float lower_angle_deg = -22.590752f;
+        float margin_deg = 2.0f;
+        float upper_angle_deg = 33.520839f;
+    };
+    inline pitch_limit_t pitch_limit {};
+
     struct position_telemetry_t {
+        int axis = 1;
         bool enabled = true;
         int period_ms = 10;
     };
@@ -175,13 +189,32 @@ namespace param::gimbal {
     inline torque_test_t torque_test {};
 
     struct velocity_test_t {
-        float amplitude_rad_per_sec = 0.6f;
-        int axis = 0;
+        int amplitude_rad_per_sec = 1;
+        int axis = 2;
         bool enabled = false;
-        int frequency_hz = 8;
+        float frequency_hz = 0.5f;
+        int loop = 1;
         float offset_rad_per_sec = 0.0f;
+        float position_amplitude_deg = 22.0f;
+        float position_offset_deg = 0.0f;
+        float position_zero_deg = 0.0f;
         int telemetry_period_ms = 2;
     };
     inline velocity_test_t velocity_test {};
+
+    struct yaw_limit_t {
+        float big_yaw_encoder_center_rad = 1.06612f;
+        float margin_deg = 2.0f;
+        float small_yaw_encoder_center_rad = 4.78594f;
+        float small_yaw_left_limit_rad = 5.94793f;
+        float small_yaw_right_limit_rad = 3.62395f;
+    };
+    inline yaw_limit_t yaw_limit {};
+
+    struct yaw_limit_test_t {
+        bool enabled = false;
+        int telemetry_period_ms = 10;
+    };
+    inline yaw_limit_test_t yaw_limit_test {};
 
 } // namespace param::gimbal

@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <span>
+
+#include "config/gimbal/generated/gimbal_params.hpp"
 
 namespace UserApp::Communication
 {
@@ -226,7 +229,10 @@ void ChassisCommandLink::PollGimbalFeedback(std::uint32_t now_ms)
   {
     const auto feedback = yaw_subscriber_.GetData();
     yaw_subscriber_.StartWaiting();
-    yaw_angle_rad_ = feedback.position_rad;
+    yaw_angle_rad_ = std::remainder(
+        feedback.position_rad -
+            param::gimbal::yaw_limit.small_yaw_encoder_center_rad,
+        2.0F * std::numbers::pi_v<float>);
     yaw_feedback_ms_ = now_ms;
     has_yaw_feedback_ = true;
   }
@@ -235,7 +241,10 @@ void ChassisCommandLink::PollGimbalFeedback(std::uint32_t now_ms)
   {
     const auto feedback = big_yaw_subscriber_.GetData();
     big_yaw_subscriber_.StartWaiting();
-    big_yaw_angle_rad_ = feedback.position_rad;
+    big_yaw_angle_rad_ = std::remainder(
+        feedback.position_rad -
+            param::gimbal::yaw_limit.big_yaw_encoder_center_rad,
+        2.0F * std::numbers::pi_v<float>);
     big_yaw_velocity_rad_per_sec_ = feedback.velocity_rad_per_sec;
     big_yaw_feedback_ms_ = now_ms;
     has_big_yaw_feedback_ = true;

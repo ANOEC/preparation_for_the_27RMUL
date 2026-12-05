@@ -24,8 +24,8 @@ max_output = 6.0
 
 # 底盘方向跟随云台方向
 [[pid.follow]]
-kp = 0.0
-kd = 0.0
+kp = -6.0
+kd = -4.0
 velocity_feedforward = 0.0
 max_output = 10.0
 
@@ -50,8 +50,8 @@ kp = 2.5
 max_output = 10.0
 
 [[imu]]
-offset_x = 0.0 # IMU 相对底盘旋转中心/重心，在 X 方向上的安装偏移，单位通常是米
-offset_y = 0.1855 # IMU 相对底盘中心，在 Y 方向上的安装偏移，通常单位为米
+offset_x = 0.13 # IMU 相对底盘旋转中心/重心，在 X 方向上的安装偏移，单位通常是米
+offset_y = 0.033 # IMU 相对底盘中心，在 Y 方向上的安装偏移，通常单位为米
 horizontal_shift = 0.0 # IMU 水平安装方向相对底盘坐标系的偏航角误差，单位是度
 constant_temperature = 50.0 # IMU 恒温控制的目标温度，单位通常是摄氏度
 # IMU 三个轴的角速度平滑与角加速度估计器参数
@@ -60,13 +60,37 @@ w02 = 50.0 # Y 轴陀螺仪
 w03 = 50.0 # Z 轴陀螺仪
 variable = "n" # 组参数生成为编译期只读常量
 
+# 功率控制参数
+[[power]]
+k1 = 0.22 # 轮速一次项损耗系数
+k2 = 1.20 # 轮速二次项损耗系数
+k3 = 3.40 # 底盘静态功耗，W
+minimum_model_coefficient = 0.00001 # RLS 模型系数的最小值
+rls_forgetting_factor = 0.999 # RLS 遗忘因子
+rls_initial_covariance = 100.0 # RLS 初始协方差
+rls_enabled = true # 是否在线辨识功率模型参数
+
+referee_offline_power = 35.0 # 裁判系统离线时的底盘功率预算，W
+cap_extra_power = 300.0 # 超级电容在满能量时最多提供的额外功率，W
+referee_buffer_low = 50.0 # 裁判系统缓冲能量降额下限，J
+referee_buffer_high = 60.0 # 裁判系统缓冲能量不降额阈值，J
+cap_buffer_low = 30.0 # 允许超级电容开始助力的能量刻度
+cap_buffer_high = 230.0 # 超级电容达到最大助力的能量刻度
+minimum_budget_ratio = 0.85 # 裁判系统低缓冲时保留的最低功率比例
+low_buffer_gain = 2.0 # 每低于下限 1 J 所减少的功率，W/J
+cap_energy_scale = 250.0 # 超级电容协议能量刻度满量程
+cap_energy_joules = 2100.0 # 超级电容满能量，J
+variable = "n"
+
 # 机械参数
 [[param]]
 omni_wheel_r = 0.07697 # 驱动全向轮半径，单位是米
 steering_wheel_r = 0.061 # 参考车舵轮半径；当前全向轮底盘暂不参与解算
-car_length = 0.37335238 # 底盘长度，单位是米
-car_wide = 0.37335238 # 底盘宽度，单位是米
-car_r = 0.264 # 底盘中心到轮子作用位置的等效旋转半径，单位是米
+car_length = 0.37018 # 底盘长度，单位是米
+car_wide = 0.37018 # 底盘宽度，单位是米
+car_r = 0.26176 # 底盘中心到轮子作用位置的等效旋转半径，单位是米
+# 轮组运动学坐标系相对整车逻辑坐标系逆时针旋转的角度。
+wheel_frame_offset = 0.0 # 单位：度
 
 # 快速刹车
 brake_x = 2.0 # X 方向刹车减速度/制动强度，m/s^2
@@ -88,7 +112,7 @@ length_bias = 0.0
 steering_k1 = 0.321948 # 参考车舵轮机构参数；保留以与参考参数表一致
 steering_k2 = 10.657181
 steering_k3 = 1.732831
-car_weight = 23.0 # 整车质量，通常单位是千克
+car_weight = 20.08 # 整车质量，通常单位是千克
 car_height = 0.0656 # 底盘重心高度，单位通常是米
 
 # 小陀螺变速参数，三个叠加正弦波的周期，单位为秒

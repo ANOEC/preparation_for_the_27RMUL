@@ -24,6 +24,8 @@ inline Chassis::Config MakeChassisConfig()
     config.kinematics.wheelbase = param::chassis::param.car_length;
     config.kinematics.track_width = param::chassis::param.car_wide;
     config.kinematics.rotation_radius = param::chassis::param.car_r;
+    config.kinematics.wheel_frame_offset =
+        param::chassis::param.wheel_frame_offset * kDegreesToRadians;
 
     config.solver.kinematics = config.kinematics;
     config.solver.imu_offset_x = param::chassis::imu.offset_x;
@@ -89,6 +91,31 @@ inline Chassis::Config MakeChassisConfig()
         param::chassis::pid::follow.velocity_feedforward;
     config.follow_output_limit = param::chassis::pid::follow.max_output;
     config.maximum_tilt_for_spin = param::chassis::param.stop_spin_angle;
+
+    config.power.k1 = param::chassis::power.k1;
+    config.power.k2 = param::chassis::power.k2;
+    config.power.k3 = param::chassis::power.k3;
+    config.power.minimum_model_coefficient =
+        param::chassis::power.minimum_model_coefficient;
+    config.power.rls_forgetting_factor =
+        param::chassis::power.rls_forgetting_factor;
+    config.power.rls_initial_covariance =
+        param::chassis::power.rls_initial_covariance;
+    config.power.rls_enabled = param::chassis::power.rls_enabled;
+    config.power.referee_offline_power =
+        param::chassis::power.referee_offline_power;
+    config.power.cap_extra_power = param::chassis::power.cap_extra_power;
+    config.power.referee_buffer_low =
+        param::chassis::power.referee_buffer_low;
+    config.power.referee_buffer_high =
+        param::chassis::power.referee_buffer_high;
+    config.power.cap_buffer_low = param::chassis::power.cap_buffer_low;
+    config.power.cap_buffer_high = param::chassis::power.cap_buffer_high;
+    config.power.minimum_budget_ratio =
+        param::chassis::power.minimum_budget_ratio;
+    config.power.low_buffer_gain = param::chassis::power.low_buffer_gain;
+    config.power.cap_energy_scale = param::chassis::power.cap_energy_scale;
+    config.power.cap_energy_joules = param::chassis::power.cap_energy_joules;
 
     return config;
 }

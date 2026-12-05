@@ -50,38 +50,40 @@
 #line 40 "User/xrobot.yaml"
   static DMMotor big_yaw(2, 0x302, DMMotor::MotorType::DM_J4310_2EC,
 #line 46 "User/xrobot.yaml"
-                         DMMotor::ControlMode::ONE_TO_FOUR, 10.0f, 29.2724f, 12.5f, 30.0f,
-#line 51 "User/xrobot.yaml"
-                         12.5f, "/fb/motor/big_yaw", "/torque/big_yaw", 100, 0.9452919f);
-#line 57 "User/xrobot_main.hpp"
+                         DMMotor::ControlMode::ONE_TO_FOUR, 10.0f, 189.1846f, 12.5f,
+#line 50 "User/xrobot.yaml"
+                         30.0f, 12.5f, "/fb/motor/big_yaw", "/torque/big_yaw", 100,
+#line 55 "User/xrobot.yaml"
+                         0.9452919f);
+#line 59 "User/xrobot_main.hpp"
 
   // yaw: scu-hotpot/DJIMotor (User/xrobot.yaml:56)
 #line 56 "User/xrobot.yaml"
   static DJIMotor yaw(1, DJIMotor::MotorType::GM6020, 1.0f, 57.4849f, "/fb/motor/yaw",
 #line 64 "User/xrobot.yaml"
                       "/torque/yaw", 100);
-#line 64 "User/xrobot_main.hpp"
+#line 66 "User/xrobot_main.hpp"
 
   // fri_left: scu-hotpot/DJIMotor (User/xrobot.yaml:66)
 #line 66 "User/xrobot.yaml"
-  static DJIMotor fri_left(1, DJIMotor::MotorType::M3508, 1.0f, 0.0f,
+  static DJIMotor fri_left(2, DJIMotor::MotorType::M3508, 1.0f, 0.0f,
 #line 73 "User/xrobot.yaml"
                            "/fb/motor/fri_left", "/torque/fri_left", 100);
-#line 71 "User/xrobot_main.hpp"
+#line 73 "User/xrobot_main.hpp"
 
   // fri_right: scu-hotpot/DJIMotor (User/xrobot.yaml:76)
 #line 76 "User/xrobot.yaml"
-  static DJIMotor fri_right(2, DJIMotor::MotorType::M3508, 1.0f, 0.0f,
+  static DJIMotor fri_right(1, DJIMotor::MotorType::M3508, 1.0f, 0.0f,
 #line 83 "User/xrobot.yaml"
                             "/fb/motor/fri_right", "/torque/fri_right", 100);
-#line 78 "User/xrobot_main.hpp"
+#line 80 "User/xrobot_main.hpp"
 
   // pluck: scu-hotpot/DJIMotor (User/xrobot.yaml:86)
 #line 86 "User/xrobot.yaml"
-  static DJIMotor pluck(3, DJIMotor::MotorType::M2006, 36.0f, 0.0f, "/fb/motor/pluck",
+  static DJIMotor pluck(4, DJIMotor::MotorType::M2006, 36.0f, 0.0f, "/fb/motor/pluck",
 #line 94 "User/xrobot.yaml"
                         "/torque/pluck", 100);
-#line 85 "User/xrobot_main.hpp"
+#line 87 "User/xrobot_main.hpp"
 
   // vqf: scu-hotpot/VQFModule<float> (User/xrobot.yaml:96)
 #line 105 "User/xrobot.yaml"
@@ -93,7 +95,7 @@
       .magDistRejectionEnabled = true,
       .biasSigmaInit = float(0.5),
       .biasForgettingTime = float(100.0),
-      .biasClip = float(2.0),
+      .biasClip = float(5.0),
       .biasSigmaMotion = float(0.1),
       .biasVerticalForgettingFactor = float(0.0001),
       .biasSigmaRest = float(0.03),
@@ -119,7 +121,7 @@
                               xr_vqf_vqf_params, 16, 4096, LibXR::Thread::Priority::HIGH,
 #line 134 "User/xrobot.yaml"
                               true);
-#line 123 "User/xrobot_main.hpp"
+#line 125 "User/xrobot_main.hpp"
 
   // canmanager: scu-hotpot/CanManager (User/xrobot.yaml:135)
 #line 138 "User/xrobot.yaml"
@@ -138,18 +140,18 @@
   static CanManager canmanager(xr_canmanager_can_buses, 1, 1024,
 #line 141 "User/xrobot.yaml"
                                LibXR::Thread::Priority::HIGH, true);
-#line 142 "User/xrobot_main.hpp"
+#line 144 "User/xrobot_main.hpp"
 
   // bmi088_0: scu-hotpot/BMI088 (User/xrobot.yaml:143)
 #line 155 "User/xrobot.yaml"
   static const LibXR::Quaternion<float> xr_bmi088_0_rotation = {1.0f, 0.0f, 0.0f, 0.0f};
   static const LibXR::PID<float>::Param xr_bmi088_0_pid_param = {
       .k = 1.0f,
-      .p = 0.0f,
+      .p = 4.5f,
       .i = 0.0f,
       .d = 0.0f,
       .i_limit = 0.0f,
-      .out_limit = 0.0f,
+      .out_limit = 0.1f,
       .cycle = false,
 #line 156 "User/xrobot.yaml"
   };
@@ -163,20 +165,20 @@
       BMI088::GyroRange::DEG_2000DPS, BMI088::AcclRange::ACCL_6G, xr_bmi088_0_rotation,
 #line 156 "User/xrobot.yaml"
       xr_bmi088_0_pid_param, "bmi088_gyro", "bmi088_accl", 50.0f, 2048);
-#line 167 "User/xrobot_main.hpp"
+#line 169 "User/xrobot_main.hpp"
 
   // remote: scu-hotpot/RemoteControl<Module::Remote::DT7::Remote> (User/xrobot.yaml:168)
 #line 168 "User/xrobot.yaml"
   static RemoteControl<Module::Remote::DT7::Remote> remote(
 #line 173 "User/xrobot.yaml"
       uart5, "/remote", 1024, LibXR::Thread::Priority::MEDIUM);
-#line 174 "User/xrobot_main.hpp"
+#line 176 "User/xrobot_main.hpp"
 
   // referee_regular: scu-hotpot/RefereeSystem<RefereeProtocol::Link::Regular>
   // (User/xrobot.yaml:177)
 #line 177 "User/xrobot.yaml"
   static RefereeSystem<RefereeProtocol::Link::Regular> referee_regular(usart1, 2048, 0);
-#line 180 "User/xrobot_main.hpp"
+#line 182 "User/xrobot_main.hpp"
 
   for (;;)
   {
@@ -245,4 +247,4 @@
 // xrobot: depends "../Modules/scu-hotpot/VQFModule/Algorithm/VQF/detail/VQFCore.hpp"
 // xrobot: depends "../Modules/scu-hotpot/VQFModule/Algorithm/VQF/detail/VQFCore.tpp"
 // xrobot: depends "../Modules/scu-hotpot/VQFModule/VQFModule.hpp"
-// xrobot: digest 668f27675b8aec26e85a86619c37c216cf24abeb87eb32ae5791535ac929fed1
+// xrobot: digest 06ce86580f3bbee0b1b52644b83690ad6c746eef3d1cc21e22b8953ccf243f68

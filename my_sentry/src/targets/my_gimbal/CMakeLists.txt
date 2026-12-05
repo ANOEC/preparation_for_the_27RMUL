@@ -72,11 +72,11 @@ add_dependencies(${PROJECT_NAME}
     generate_tasks
 )
 target_sources(${PROJECT_NAME} PRIVATE
+    "${USER_DIR}/app/buzzer/you_buzzer.cpp"
     "${USER_DIR}/app/communication/b2b/chassis_command_link.cpp"
     "${USER_DIR}/app/communication/b2b/task.cc"
     "${USER_DIR}/app/communication/task.cc"
     "${USER_DIR}/app/debug/vofa_plus_libxr.cpp"
-    "${USER_DIR}/app/diagnostics/gimbal_diagnostics.cpp"
     "${USER_DIR}/app/gimbal/control.cpp"
     "${USER_DIR}/app/gimbal/gimbal.cpp"
     "${USER_DIR}/app/gimbal/task.cc"
