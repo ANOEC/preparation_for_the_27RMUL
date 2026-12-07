@@ -183,6 +183,7 @@ bool Remote::IsRemoteDataValid(const RemoteData& data)
          data.mouse.press_l <= 1 && data.mouse.press_r <= 1;
 }
 
+// 归一化
 float Remote::NormalizeChannel(int16_t channel)
 {
   const float limited = std::clamp(static_cast<float>(channel), -CHANNEL_FULL_SCALE,

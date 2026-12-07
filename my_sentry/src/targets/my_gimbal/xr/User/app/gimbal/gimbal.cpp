@@ -156,6 +156,14 @@ Gimbal::Gimbal(uint32_t feedback_timeout_ms)
   REQUIRE(param::gimbal::imu_telemetry.period_ms > 0);
   REQUIRE(param::gimbal::param.pitch_max_vel > 0.0f);
   REQUIRE(param::gimbal::param.pitch_velocity_ff_gain >= 0.0f);
+  REQUIRE(std::isfinite(
+      param::gimbal::param.vision_yaw_velocity_ff_gain));
+  REQUIRE(std::isfinite(
+      param::gimbal::param.vision_yaw_acceleration_ff_gain));
+  REQUIRE(std::isfinite(
+      param::gimbal::param.vision_pitch_velocity_ff_gain));
+  REQUIRE(std::isfinite(
+      param::gimbal::param.vision_pitch_acceleration_ff_gain));
   REQUIRE(param::gimbal::patrol::yaw.period > 0.0f);
   REQUIRE(param::gimbal::patrol::pitch.period > 0.0f);
   REQUIRE(param::gimbal::patrol::upper_pitch.period > 0.0f);
@@ -358,16 +366,19 @@ void Gimbal::Run(float dt_s, uint32_t now_ms)
 
     if (vision_fresh && vision_command_.mode == 1U)
     {
-      // Extrapolate a fresh host reference for at most 50 ms and forward the
-      // visual velocity. Visual acceleration feedforward stays disabled.
+      // Extrapolate a fresh host reference for at most 50 ms using the
+      // companion-computer velocity and acceleration.
       const auto age_ms = static_cast<std::uint32_t>(now_ms - vision_command_ms_);
       const float extrapolation_s =
           static_cast<float>(std::min(age_ms, VISION_EXTRAPOLATION_LIMIT_MS)) *
           0.001f;
+      const float extrapolation_s2 = extrapolation_s * extrapolation_s;
       const float predicted_yaw =
-          vision_command_.yaw + vision_command_.yaw_vel * extrapolation_s;
+          vision_command_.yaw + vision_command_.yaw_vel * extrapolation_s +
+          0.5f * vision_command_.yaw_acc * extrapolation_s2;
       const float predicted_pitch =
-          vision_command_.pitch + vision_command_.pitch_vel * extrapolation_s;
+          vision_command_.pitch + vision_command_.pitch_vel * extrapolation_s +
+          0.5f * vision_command_.pitch_acc * extrapolation_s2;
 
       // Prevent the small-yaw stage from continuing to wind up when its
       // relative angle becomes too large. The reference project enters this
@@ -389,16 +400,31 @@ void Gimbal::Run(float dt_s, uint32_t now_ms)
       big_yaw_target_offset_ = 0.0f;
       big_yaw_.target = yaw_.target;
       pitch_.target = predicted_pitch;
+      const float host_yaw_velocity = std::clamp(
+          vision_command_.yaw_vel, -param::gimbal::param.yaw_max_vel,
+          param::gimbal::param.yaw_max_vel);
+      const float host_pitch_velocity = std::clamp(
+          vision_command_.pitch_vel, -param::gimbal::param.pitch_max_vel,
+          param::gimbal::param.pitch_max_vel);
+
+          // 前馈
       yaw_velocity_feedforward =
-          vision_yaw_over_ ? 0.0f : std::clamp(vision_command_.yaw_vel,
-              -param::gimbal::param.yaw_max_vel,
-               param::gimbal::param.yaw_max_vel);
+          vision_yaw_over_
+              ? 0.0f
+              : param::gimbal::param.vision_yaw_velocity_ff_gain *
+                    host_yaw_velocity;
       big_yaw_velocity_feedforward = 0.0f;
-      pitch_velocity_feedforward = std::clamp(vision_command_.pitch_vel,
-          -param::gimbal::param.pitch_max_vel,
-           param::gimbal::param.pitch_max_vel);
-      yaw_acceleration_feedforward = 0.0005f;
-      pitch_acceleration_feedforward = 0.0f;
+      pitch_velocity_feedforward =
+          param::gimbal::param.vision_pitch_velocity_ff_gain *
+          host_pitch_velocity;
+      yaw_acceleration_feedforward =
+          vision_yaw_over_
+              ? 0.0f
+              : param::gimbal::param.vision_yaw_acceleration_ff_gain *
+                    vision_command_.yaw_acc;
+      pitch_acceleration_feedforward =
+          param::gimbal::param.vision_pitch_acceleration_ff_gain *
+          vision_command_.pitch_acc;
     }
     else
     {

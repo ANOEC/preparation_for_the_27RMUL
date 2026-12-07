@@ -35,16 +35,16 @@ V_max_output = 2.223      # 小 yaw 最大输出力矩，单位 N·m
 
 # 大 yaw（DM J4310）位置环和速度环参数。
 [[dual_pid.big_yaw]]
-P_kp = 10.0               # 位置环比例系数
+P_kp = 15.0               # 位置环比例系数
 P_max_output = 16384.0    # 位置环输出限幅；当前值基本不限制速度目标
 V_kp = -1.2               # 速度环比例系数；负号用于适配电机安装方向
 V_max_output = 9.68625    # 大 yaw 最大输出力矩，单位 N·m
 
 # pitch（DM J4310）位置环和速度环参数。
 [[dual_pid.pitch]]
-P_kp = 35.0             # 位置环比例系数
+P_kp = 28.0             # 位置环比例系数
 P_max_output = 16384.0    # 位置环输出限幅；当前值基本不限制速度目标
-V_kp = 1.0                # 速度环比例系数
+V_kp = 1.2                # 速度环比例系数
 V_ki = 0.0              # 速度环积分系数，用于消除稳态误差
 V_max_output = 9.68625    # pitch 最大输出力矩，单位 N·m
 V_integral_limit = 20.0   # pitch 速度环积分项限幅
@@ -172,6 +172,13 @@ gravity_w3 = -0.502191           # 常量偏置，单位 N·m
 pitch_J = 0.0084               # pitch 轴等效转动惯量，单位 kg·m²
 # pitch_J = 0.018864           # 另一组曾使用的 pitch 惯量标定值
 pitch_velocity_ff_gain = 0.0   # pitch 目标角速度前馈增益，对遥控和正弦目标均生效
+
+# 小电脑自瞄前馈系数。速度前馈系数无量纲。
+# 加速度前馈系数用于将角加速度（rad/s²）转换为电机转矩（N·m）。
+vision_yaw_velocity_ff_gain = 1.0
+vision_yaw_acceleration_ff_gain = 0.012
+vision_pitch_velocity_ff_gain = 0.0
+vision_pitch_acceleration_ff_gain = 0.0084
 
 # 小 yaw 等效转动惯量随 pitch 姿态变化的拟合系数和下限。
 yaw_J_w1 = 0.6460679           # 惯量拟合系数 1

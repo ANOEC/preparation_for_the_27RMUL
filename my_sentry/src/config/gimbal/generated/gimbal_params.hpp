@@ -14,7 +14,7 @@ namespace param::gimbal {
             float P_integral_limit = 0.0f;
             float P_kd = 0.0f;
             float P_ki = 0.0f;
-            float P_kp = 10.0f;
+            float P_kp = 15.0f;
             float P_max_output = 16384.0f;
             float V_error_threshold = 0.0f;
             float V_integral_limit = 0.0f;
@@ -31,13 +31,13 @@ namespace param::gimbal {
             float P_integral_limit = 0.0f;
             float P_kd = 0.0f;
             float P_ki = 0.0f;
-            float P_kp = 40.0f;
+            float P_kp = 28.0f;
             float P_max_output = 16384.0f;
             float V_error_threshold = 0.0f;
             float V_integral_limit = 20.0f;
             float V_kd = 0.0f;
             float V_ki = 0.0f;
-            float V_kp = 1.0f;
+            float V_kp = 1.2f;
             float V_max_output = 9.68625f;
         };
         inline pitch_t pitch {};
@@ -122,6 +122,10 @@ namespace param::gimbal {
         float pitch_limit_lpf_alpha = 0.2f;
         float pitch_max_vel = 4.2f;
         float pitch_velocity_ff_gain = 0.0f;
+        float vision_pitch_acceleration_ff_gain = 0.0084f;
+        float vision_pitch_velocity_ff_gain = 0.0f;
+        float vision_yaw_acceleration_ff_gain = 0.012f;
+        float vision_yaw_velocity_ff_gain = 1.0f;
         float yaw_J_min = 0.018f;
         float yaw_J_w1 = 0.6460679f;
         float yaw_J_w2 = -1.1799474f;
